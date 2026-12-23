@@ -1,66 +1,111 @@
-# Prowider — Multi-Service Lead Distribution Marketplace
+# Prowider — Multi-Service Lead Generation & Distribution Platform
 
-Prowider is a multi-role SaaS marketplace built with **Next.js (React + TypeScript + Tailwind CSS)**, **FastAPI (Python + PyMongo + Pydantic)**, and **MongoDB Replica Set / Atlas** (for ACID multi-document transactions).
+## About the Project
 
----
+**Prowider** is a full-stack multi-role SaaS marketplace that connects **customers** who need home or professional services with **verified service providers** who offer them.
 
-## Architecture Overview
+Instead of customers calling dozens of businesses or providers fighting over unverified leads, Prowider acts as an intelligent, database-driven intermediary:
 
-- **Entry Flow:** `/` (Landing Page) → `/select-role` → `/login/{customer|provider|admin}` → Role Dashboard
-- **Authentication:** MongoDB-backed users, Argon2id password hashing, short-lived JWT access tokens + rotating opaque refresh tokens in `user_sessions` (HttpOnly cookies), MongoDB-backed auth rate limiting, and expiring `password_reset_tokens`.
-- **RBAC:** Enforced on **both** FastAPI backend dependencies (`require_customer`, `require_provider`, `require_admin`) and Next.js portal guards. Frontend-supplied roles are never trusted.
-- **Lead Distribution Engine (`backend/app/services/allocation_engine.py`):**
-  - 100% database-driven via `services`, `provider_services`, `provider_profiles`, `provider_quotas`, and `allocation_rotations`.
-  - Uses **MongoDB ACID transactions** with snapshot read concern, majority write concern, and write-conflict retries to support 20+ simultaneous submissions without partial allocations, duplicate assignments, or quota overages.
-  - Initial seeded mapping:
-    - **Service 1:** P1 mandatory + 2 rotating from {P2, P3, P4}
-    - **Service 2:** P5 mandatory + 2 rotating from {P6, P7, P8}
-    - **Service 3:** P1 & P4 mandatory + 1 rotating from {P2, P3, P5, P6, P7, P8}
-- **Real-Time & Notifications:** Authenticated, role-filtered **Server-Sent Events (`GET /api/events/stream`)** + persistent `notifications` / `notification_logs` + independent background retry worker + browser Web Notifications API toggle.
-- **Payments & Webhooks:** `POST /api/subscribe`, `POST /api/webhook/payment-success`, `POST /api/webhook/payment-failed` with **HMAC-SHA256 signature verification**, unique `payment_events.event_id` idempotency, and **exact-once quota reset** per subscription period.
+1. **Customers** sign up, log in, and submit a service enquiry with their city and requirements.
+2. **Duplicate protection** ensures the same phone number cannot submit the exact same service twice (while still allowing requests for different services).
+3. **Automatic Lead Distribution** routes each valid enquiry atomically to eligible providers using database-configured rules:
+   - **Mandatory providers** configured for a service are always included.
+   - **Optional providers** are selected fairly via persistent round-robin rotation stored in MongoDB.
+   - **Monthly lead quotas** are enforced per billing period inside MongoDB ACID transactions so a provider never exceeds their limit.
+4. **Service Providers** receive leads in real time on their dashboard, track remaining monthly quota, and renew via webhook-verified subscriptions.
+5. **Administrators** manage services, provider profiles, mandatory/optional service mappings, lead assignments, subscriptions, notification retries, and built-in concurrency & webhook testing tools.
 
 ---
 
-## Option A — Quickest Setup (Docker Compose)
+## Key Features
 
-Docker starts a single-node MongoDB 7 replica set (`rs0`), runs the idempotent seed script, and launches FastAPI (`:8000`) and Next.js (`:3000`):
+- **Unified Dynamic Login (Email or Phone Number):** Users sign in at `/login` with either their email address or 10-digit phone number. FastAPI verifies credentials against MongoDB, detects the account's actual stored role (`customer`, `provider`, or `admin`), and redirects automatically to the right portal.
+- **Database-Driven Services & Rules:** Services, provider-service mappings (`is_mandatory`, `is_active`, `priority`), quotas, and rotation cursors live in MongoDB — zero hardcoded mock services or providers.
+- **ACID Concurrency Safety:** Multi-document MongoDB transactions with snapshot read concern, majority write concern, and write-conflict retry handling ensure 20+ simultaneous enquiries never cause partial allocations, duplicate assignments, or quota overages.
+- **Real-Time Updates (SSE) & Notifications:** Authenticated, role-filtered Server-Sent Events (`GET /api/events/stream`) push live updates to dashboards, paired with persistent in-app notifications, browser Web Notifications API alerts, failure logs, and background retry workers.
+- **HMAC-Verified Payment Webhooks:** `POST /api/subscribe`, `POST /api/webhook/payment-success`, and `POST /api/webhook/payment-failed` verify `X-Prowider-Signature` using HMAC-SHA256, enforce idempotency via `payment_events.event_id`, and reset provider quota exactly once per subscription period.
 
-```bash
-docker compose up --build
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS |
+| **Backend** | Python 3.12, FastAPI, Pydantic v2, PyMongo, Argon2id (`argon2-cffi`), PyJWT |
+| **Database** | MongoDB Atlas (or self-hosted MongoDB Replica Set `rs0`) for ACID transactions |
+| **Real-Time & Security** | Server-Sent Events (SSE), HttpOnly access/refresh cookies, MongoDB rate limiting, HMAC-SHA256 webhooks |
+
+---
+
+## Project Structure
+
+```text
+Prowinder/
+├── backend/
+│   ├── app/
+│   │   ├── core/          # Config, MongoDB client/indexes/transactions, Argon2id/JWT/HMAC, rate limiter
+│   │   ├── routers/       # public, auth, customer, provider, admin, notifications, events, payments, test_tools
+│   │   ├── schemas/       # Pydantic request/response models
+│   │   ├── services/      # allocation_engine, notification_service, payment_service, events, bootstrap
+│   │   └── main.py        # FastAPI app, CORS, startup index check & notification retry worker
+│   ├── scripts/
+│   │   └── seed.py        # Bootstraps indexes, platform settings, and initial Admin user
+│   └── tests/             # Pytest unit tests
+├── frontend/
+│   ├── app/               # Landing, /login, /register/*, /customer/*, /provider/*, /admin/*
+│   ├── components/        # PortalShell, PublicNavbar, RoleLoginForm, StatusBadge, ProfileView
+│   └── lib/               # API client (auto token refresh), AuthContext, RealtimeContext (SSE)
+└── docker-compose.yml
 ```
 
-Then open **http://localhost:3000**.
+---
+
+## Database Collections
+
+- `users` — Customer, provider, and admin accounts (unique `email`, indexed `phone_number`)
+- `provider_profiles` — Provider business details, city, approval status, active flag
+- `services` — Service categories created by administrators and fetched dynamically by the frontend
+- `provider_services` — Provider-to-service mappings (`is_mandatory`, `is_active`, `priority`)
+- `enquiries` — Customer requests (compound unique index on `mobile_normalized + service_id`)
+- `lead_assignments` — Individual provider lead allocations (unique `enquiry_id + provider_id`)
+- `allocation_rotations` — Persistent per-service rotation state
+- `provider_quotas` — Period-specific (`YYYY-MM`) quota usage and limits
+- `subscriptions`, `payments`, `payment_events` — Billing records and idempotent webhook event log
+- `user_sessions`, `password_reset_tokens`, `rate_limits` — Auth sessions and security controls with TTL indexes
+- `notifications`, `notification_logs`, `platform_settings` — Persistent notifications and delivery audit trail
 
 ---
 
-## Option B — Manual Local Setup (Windows / macOS / Linux)
+## Local Setup Guide
 
 ### 1. Prerequisites
-- **Node.js** 20+ (and `npm`)
-- **Python** 3.11 or 3.12 (ensure `python` is installed from python.org, **not** the Microsoft Store stub)
-- **MongoDB Atlas** (recommended free M0 cluster — replica set is enabled by default!) **OR** local MongoDB started with `--replSet rs0`.
+- **Node.js 20+** and `npm`
+- **Python 3.11 / 3.12**
+- **MongoDB Atlas** (free M0 cluster — replica set enabled by default) **or** local MongoDB running with `--replSet rs0`
 
-### 2. Configure & Start Backend
+### 2. Configure & Bootstrap Backend
 
 ```powershell
 cd backend
 copy .env.example .env
-# Edit .env: set MONGODB_URI to your MongoDB Atlas SRV URI or local replica set URI
-# Change JWT_SECRET_KEY and WEBHOOK_SECRET to long random strings!
+# Edit backend/.env:
+#   MONGODB_URI=<your MongoDB Atlas or replica-set URI>
+#   JWT_SECRET_KEY=<long random secret>
+#   WEBHOOK_SECRET=<long random secret>
 
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Seed initial indexes, Admin, 3 Services, 8 Providers (P1-P8), and Demo Customer
+# Initialize indexes, platform settings, and the Admin account (no mock data)
 python -m scripts.seed
 
 # Start FastAPI
 uvicorn app.main:app --reload --port 8000
 ```
 
-API health check: `http://localhost:8000/api/health` (verify `"transactions_supported": true`).
-Interactive API docs: `http://localhost:8000/docs`.
+Verify `http://localhost:8000/api/health` returns `"connected": true` and `"transactions_supported": true`.
 
 ### 3. Configure & Start Frontend
 
@@ -77,26 +122,28 @@ Open **http://localhost:3000**.
 
 ---
 
-## Initial Seeded Login Credentials
+## First-Time Usage Flow
 
-Change these immediately in any shared or production environment (configurable via `backend/.env`):
-
-| Role | Portal Route | Email | Default Password |
-|---|---|---|---|
-| **Administrator** | `/login/admin` | `admin@prowider.local` | `Admin@Prowider2026!` |
-| **Customer (Demo)** | `/login/customer` | `customer@prowider.local` | `Customer@Prowider2026!` |
-| **Providers (P1–P8)** | `/login/provider` | `provider1@prowider.local` … `provider8@prowider.local` | `Provider@Prowider2026!` |
+1. **Create Services in the Database:**
+   - Open `http://localhost:3000/login` and sign in with your Administrator credentials from `backend/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+   - Go to **Admin → Services** (`/admin/services`) and create your service categories. They immediately appear on the public landing page, provider signup, and customer request form.
+2. **Onboard Providers:**
+   - Providers register at `/register/provider`, select the services they offer, and can be approved/activated by the Administrator under **Admin → Providers** (`/admin/providers`).
+3. **Submit & Distribute Enquiries:**
+   - Customers register at `/register/customer` and submit requests at `/customer/request-service`.
+   - Eligible active providers receive leads in real time under `/provider/leads`.
 
 ---
 
-## Verifying Core Features
+## Running Tests
 
-1. **Duplicate prevention:** Submit an enquiry in `/customer/request-service` for Service 1 with mobile `9876543210`. Submit Service 2 with the same mobile (succeeds). Submit Service 1 again with the same mobile (rejected with `409 Conflict` by compound unique index).
-2. **Concurrency & rotation:** Sign in as Admin → `/admin/test-tools`. Fire **10** or **20 simultaneous enquiries** on Service 1. Verify P1 hits at most **10/10** (zero overage!), extra enquiries stay **pending** cleanly, and optional providers (P2, P3, P4) rotate fairly.
-3. **HMAC Webhooks & idempotency:** In `/admin/test-tools`, click **Simulate Success**, then **Trigger Duplicate Webhook** (returns `already_processed`, does NOT reset quota twice!), then **Test Invalid Signature** (rejected with `401`).
-4. **Notification failure resilience:** Enable **Simulate Notif Failure**, fire an enquiry, confirm allocation still **commits** cleanly while notification logs show `failed`, then disable failure simulation and click **Retry Failed Notifications**.
-5. **Unit tests:**
-   ```powershell
-   cd backend
-   pytest
-   ```
+```powershell
+cd backend
+pytest -v
+```
+
+```powershell
+cd frontend
+npx tsc --noEmit
+npm run build
+```
