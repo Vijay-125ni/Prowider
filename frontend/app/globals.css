@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background-color: #f7f6f3;
+  color: #282726;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background-color: #d6cab0;
+  color: #282726;
+}
+
+@layer components {
+  .pw-card {
+    @apply rounded-xl border border-slate-200/90 bg-white shadow-card;
+  }
+  .pw-input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-charcoal placeholder-slate-400 outline-none transition focus:border-taupe focus:ring-2 focus:ring-sand/70 disabled:cursor-not-allowed disabled:bg-slate-50;
+  }
+  .pw-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stonewarm-dark;
+  }
+  .pw-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-charcoal px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-taupe focus:outline-none focus:ring-2 focus:ring-sand disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .pw-btn-accent {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-sand px-4 py-2.5 text-sm font-semibold text-charcoal transition hover:bg-sand-deep hover:text-white focus:outline-none focus:ring-2 focus:ring-sand/70 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .pw-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-charcoal transition hover:bg-sand-soft hover:border-sand-deep/50 focus:outline-none focus:ring-2 focus:ring-sand/60 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+}
