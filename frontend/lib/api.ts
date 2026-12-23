@@ -1,6 +1,18 @@
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
-).replace(/\/+$/, "");
+export function getApiBaseUrl(): string {
+  // In the browser, use NEXT_PUBLIC_API_URL if explicitly set (e.g. separate local dev server),
+  // otherwise use same-origin relative `/api/...` so Vercel Services rewrites route to `backend`.
+  if (typeof window !== "undefined") {
+    return (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+  }
+  // On the server (SSR / Route Handlers), prefer the Vercel service binding BACKEND_URL.
+  return (
+    process.env.BACKEND_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8000"
+  ).replace(/\/+$/, "");
+}
+
+export const API_BASE_URL = getApiBaseUrl();
 
 export class ApiError extends Error {
   status: number;

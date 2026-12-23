@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -58,7 +59,20 @@ class Settings(BaseSettings):
             fo = self.FRONTEND_ORIGIN.strip().rstrip("/")
             if fo and fo not in origins:
                 origins.append(fo)
+        for vercel_host in (
+            os.getenv("VERCEL_URL"),
+            os.getenv("VERCEL_BRANCH_URL"),
+            os.getenv("VERCEL_PROJECT_PRODUCTION_URL"),
+        ):
+            if vercel_host:
+                origin = f"https://{vercel_host.strip().rstrip('/')}"
+                if origin not in origins:
+                    origins.append(origin)
         return origins
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        return self.COOKIE_SECURE or os.getenv("VERCEL") == "1" or self.is_production
 
     @property
     def is_production(self) -> bool:
