@@ -53,9 +53,11 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
-        if self.FRONTEND_ORIGIN and self.FRONTEND_ORIGIN not in origins:
-            origins.append(self.FRONTEND_ORIGIN)
+        origins = [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        if self.FRONTEND_ORIGIN:
+            fo = self.FRONTEND_ORIGIN.strip().rstrip("/")
+            if fo and fo not in origins:
+                origins.append(fo)
         return origins
 
     @property
